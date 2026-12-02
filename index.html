@@ -1,0 +1,595 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Tai's USB Vault Controller</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --primary: #3b82f6;
+      --primary-hover: #2563eb;
+      --success: #10b981;
+      --danger: #ef4444;
+    }
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body {
+      margin: 0; padding: 16px; background: var(--bg); color: var(--text);
+      display: flex; justify-content: center;
+    }
+    .container { width: 100%; max-width: 480px; display: flex; flex-direction: column; gap: 14px; }
+    .card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 12px; padding: 14px;
+    }
+    .row { display: flex; gap: 8px; align-items: center; }
+    .space-between { justify-content: space-between; }
+    h2 { margin: 0; font-size: 1.15rem; }
+    h3 { margin: 0 0 10px 0; font-size: 0.95rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+    button {
+      background: var(--primary); color: white; border: none; border-radius: 8px;
+      padding: 10px 14px; font-size: 0.95rem; font-weight: 600; cursor: pointer;
+    }
+    button:hover { background: var(--primary-hover); }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    button.secondary { background: #334155; }
+    button.secondary:hover { background: #475569; }
+    button.success { background: var(--success); }
+    button.danger { background: var(--danger); padding: 8px 10px; }
+    input {
+      width: 100%; padding: 10px; border-radius: 8px; border: 1px solid var(--border);
+      background: #0f172a; color: var(--text); font-size: 0.95rem;
+    }
+    .badge {
+      font-size: 0.8rem; padding: 4px 10px; border-radius: 999px;
+      background: #334155; color: var(--muted); font-weight: 600;
+    }
+    .badge.connected { background: rgba(16, 185, 129, 0.2); color: #34d399; }
+    .keypad { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 10px; }
+    .keypad button { padding: 14px 0; font-size: 1.1rem; background: #334155; }
+    .keypad button:active { background: var(--primary); }
+    .pin-dots {
+      text-align: center; font-size: 1.3rem; letter-spacing: 6px;
+      padding: 8px; background: #0f172a; border-radius: 8px; border: 1px solid var(--border);
+      transition: border-color 0.2s, background-color 0.2s;
+    }
+    .pin-dots.error-shake {
+      border-color: var(--danger);
+      background: rgba(239, 68, 68, 0.15);
+      animation: shake 0.35s ease-in-out;
+    }
+    @keyframes shake {
+      0%, 100% { transform: translateX(0); }
+      20%, 60% { transform: translateX(-6px); }
+      40%, 80% { transform: translateX(6px); }
+    }
+    #vaultList {
+      max-height: 260px;
+      overflow-y: auto;
+      padding-right: 4px;
+    }
+    .vault-item {
+      display: flex; justify-content: space-between; align-items: center; gap: 8px;
+      padding: 8px; background: #0f172a; border: 1px solid var(--border);
+      border-radius: 8px; margin-bottom: 8px;
+    }
+    .vault-item .type-btn {
+      flex: 1; text-align: left; background: transparent; padding: 6px 8px; font-size: 1rem;
+    }
+    .vault-item .type-btn:hover { background: rgba(59, 130, 246, 0.15); }
+    #logBox {
+      background: #020617; color: #38bdf8; font-family: monospace; font-size: 0.78rem;
+      height: 120px; overflow-y: auto; padding: 8px; border-radius: 8px;
+      border: 1px solid var(--border); white-space: pre-wrap; word-break: break-all;
+    }
+    /* Error Modal */
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(2, 6, 23, 0.8);
+      display: none; align-items: center; justify-content: center; padding: 16px; z-index: 50;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal-box {
+      background: var(--card); border: 2px solid var(--danger); border-radius: 14px;
+      padding: 20px; width: 100%; max-width: 340px; text-align: center;
+      box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.6);
+    }
+    .modal-title { color: #f87171; font-size: 1.15rem; font-weight: 700; margin-bottom: 8px; }
+    .modal-msg { color: var(--text); font-size: 0.95rem; margin-bottom: 18px; line-height: 1.4; }
+    /* Success Toast */
+    #toastBanner {
+      position: fixed; top: 16px; left: 50%; transform: translateX(-50%);
+      background: #065f46; border: 1px solid var(--success); color: #ecfdf5;
+      padding: 10px 18px; border-radius: 999px; font-size: 0.9rem; font-weight: 600;
+      box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.5);
+      display: none; z-index: 60;
+    }
+  </style>
+</head>
+<body>
+  <div id="toastBanner">Action completed</div>
+
+  <!-- Error Modal -->
+  <div id="errorModal" class="modal-backdrop">
+    <div class="modal-box">
+      <div class="modal-title" id="modalTitle">⚠️ Action Failed</div>
+      <div class="modal-msg" id="modalMessage">Invalid PIN or device error.</div>
+      <button style="width: 100%; background: var(--danger);" onclick="closeErrorModal()">OK, Try Again</button>
+    </div>
+  </div>
+
+  <div class="container">
+    <!-- Connection Header -->
+    <div class="card row space-between">
+      <div>
+        <h2>Tai's Vault Controller</h2>
+        <span id="statusBadge" class="badge">Disconnected</span>
+      </div>
+      <button id="btnConnect" onclick="toggleConnection()">Connect BLE</button>
+    </div>
+
+    <!-- 8-Digit Master PIN Pad -->
+    <div class="card">
+      <div class="row space-between" style="margin-bottom: 8px;">
+        <h3 style="margin:0;">Master PIN (8 Presses)</h3>
+        <button class="secondary" style="padding: 4px 10px; font-size: 0.8rem;" onclick="clearPin()">Clear PIN</button>
+      </div>
+      <div id="pinDisplay" class="pin-dots">_ _ _ _ _ _ _ _</div>
+      <div class="keypad">
+        <button onclick="pressPin('1')">1</button>
+        <button onclick="pressPin('2')">2</button>
+        <button onclick="pressPin('3')">3</button>
+        <button onclick="pressPin('4')">4</button>
+      </div>
+    </div>
+
+    <!-- Saved Passwords List -->
+    <div class="card">
+      <div class="row space-between" style="margin-bottom: 10px;">
+        <h3 style="margin:0;">Vault Passwords (<span id="vaultCount">0</span>)</h3>
+        <button id="btnRefresh" class="secondary" style="padding: 5px 10px; font-size: 0.8rem;" onclick="requestList()" disabled>Refresh List</button>
+      </div>
+      <div id="vaultList">
+        <div style="color: var(--muted); font-size: 0.9rem;">Connect BLE to load passwords...</div>
+      </div>
+    </div>
+
+    <!-- Add New Password -->
+    <div class="card">
+      <h3>Add New Password</h3>
+      <div style="display: flex; flex-direction: column; gap: 8px;">
+        <input id="newLabel" type="text" maxlength="19" placeholder="Label (e.g. Work PC)" />
+        <input id="newPass" type="password" maxlength="63" placeholder="Password (max 63 chars)" />
+        <button id="btnAdd" class="success" onclick="addPassword()" disabled>Encrypt & Save to Vault</button>
+      </div>
+    </div>
+
+    <!-- Quick Actions & Custom Text -->
+    <div class="card">
+      <h3>Quick Type to PC</h3>
+      <div class="row" style="margin-bottom: 8px;">
+        <input id="customText" type="text" placeholder="Type any text + Enter..." />
+        <button id="btnSendText" onclick="sendCustomText()" disabled>Send</button>
+      </div>
+      <button id="btnWake" class="secondary" style="width: 100%;" onclick="sendCommand('WAKE')" disabled>Wake Windows Lock Screen (Space)</button>
+    </div>
+
+    <!-- Debug Console -->
+    <div class="card">
+      <div class="row space-between" style="margin-bottom: 6px;">
+        <h3 style="margin:0;">BLE Debug Log</h3>
+        <button class="secondary" style="padding: 3px 8px; font-size: 0.75rem;" onclick="document.getElementById('logBox').textContent=''">Clear</button>
+      </div>
+      <div id="logBox">Ready. Click "Connect BLE" to pair with Tai's Bridge.</div>
+    </div>
+  </div>
+  <script>
+    const NUS_SERVICE = "6e400001-b5a3-f393-e0a9-e50e24dcca9e";
+    const NUS_RX_CHAR = "6e400002-b5a3-f393-e0a9-e50e24dcca9e";
+    const NUS_TX_CHAR = "6e400003-b5a3-f393-e0a9-e50e24dcca9e";
+    const AUTH_CHAR   = "6e400004-b5a3-f393-e0a9-e50e24dcca9e";
+
+    let bleDevice = null;
+    let rxChar = null;
+    let txChar = null;
+    let masterPin = "";
+    let rxBuffer = "";
+    let flushTimer = null;
+    let toastTimer = null;
+    let vaultEntries = [];
+
+    function log(msg) {
+      const box = document.getElementById("logBox");
+      box.textContent += "\n" + msg;
+      box.scrollTop = box.scrollHeight;
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById("toastBanner");
+      el.textContent = msg;
+      el.style.display = "block";
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        el.style.display = "none";
+      }, 2200);
+    }
+
+    function showErrorModal(title, message, resetPin = false) {
+      document.getElementById("modalTitle").textContent = title;
+      document.getElementById("modalMessage").textContent = message;
+      document.getElementById("errorModal").classList.add("open");
+
+      if (resetPin) {
+        clearPin();
+        const pinEl = document.getElementById("pinDisplay");
+        pinEl.classList.remove("error-shake");
+        void pinEl.offsetWidth; // Trigger reflow so animation restarts
+        pinEl.classList.add("error-shake");
+        setTimeout(() => pinEl.classList.remove("error-shake"), 1200);
+      }
+    }
+
+    function closeErrorModal() {
+      document.getElementById("errorModal").classList.remove("open");
+    }
+
+    function updatePinUI() {
+      const filled = "* ".repeat(masterPin.length);
+      const empty = "_ ".repeat(8 - masterPin.length);
+      document.getElementById("pinDisplay").textContent = (filled + empty).trim();
+    }
+
+    function pressPin(digit) {
+      if (masterPin.length < 8) {
+        masterPin += digit;
+        updatePinUI();
+      }
+    }
+
+    function clearPin() {
+      masterPin = "";
+      updatePinUI();
+    }
+
+    function setConnectedUI(connected) {
+      const badge = document.getElementById("statusBadge");
+      const btn = document.getElementById("btnConnect");
+      badge.textContent = connected ? "Connected" : "Disconnected";
+      badge.className = connected ? "badge connected" : "badge";
+      btn.textContent = connected ? "Disconnect" : "Connect BLE";
+
+      ["btnRefresh", "btnAdd", "btnSendText", "btnWake"].forEach(id => {
+        document.getElementById(id).disabled = !connected;
+      });
+    }
+
+    async function toggleConnection() {
+      if (bleDevice && bleDevice.gatt.connected) {
+        bleDevice.gatt.disconnect();
+        return;
+      }
+
+      try {
+        log("Scanning for Tai's Bridge...");
+        bleDevice = await navigator.bluetooth.requestDevice({
+          filters: [
+            { services: [NUS_SERVICE] },
+            { name: "Tai's Bridge" }
+          ],
+          optionalServices: [NUS_SERVICE]
+        });
+
+        bleDevice.addEventListener("gattserverdisconnected", () => {
+          log("BLE Disconnected.");
+          setConnectedUI(false);
+        });
+
+        const server = await bleDevice.gatt.connect();
+        const service = await server.getPrimaryService(NUS_SERVICE);
+
+        try {
+          const auth = await service.getCharacteristic(AUTH_CHAR);
+          await auth.readValue();
+        } catch (e) {
+          // Ignore if firmware uses direct RX/TX encryption
+        }
+
+        rxChar = await service.getCharacteristic(NUS_RX_CHAR);
+        txChar = await service.getCharacteristic(NUS_TX_CHAR);
+
+        await txChar.startNotifications();
+        txChar.addEventListener("characteristicvaluechanged", onBleNotify);
+
+        setConnectedUI(true);
+        log("Connected! Fetching vault list...");
+        await requestList();
+      } catch (err) {
+        log("Error: " + err.message);
+      }
+    }
+
+    function onBleNotify(event) {
+      const decoder = new TextDecoder("utf-8");
+      const chunk = decoder.decode(event.target.value).replace(/\0/g, "").replace(/\r/g, "");
+      rxBuffer += chunk;
+
+      let nlIdx;
+      while ((nlIdx = rxBuffer.indexOf("\n")) !== -1) {
+        const line = rxBuffer.slice(0, nlIdx).trim();
+        rxBuffer = rxBuffer.slice(nlIdx + 1);
+        if (line.length > 0) handleResponseLine(line);
+      }
+
+      clearTimeout(flushTimer);
+      if (rxBuffer.trim().length > 0) {
+        flushTimer = setTimeout(() => {
+          const rem = rxBuffer.trim();
+          rxBuffer = "";
+          if (rem.length > 0) handleResponseLine(rem);
+        }, 150);
+      }
+    }
+
+    function handleResponseLine(line) {
+      log("RX: " + line);
+
+      // Handle errors from ESP32 (wrong PIN, full vault, bad format, etc.)
+      if (line.startsWith("ERR")) {
+        const cleanErr = line.replace(/^ERR[:\s]*/i, "").trim() || "Command rejected by device.";
+        const isPinErr = /pin/i.test(cleanErr);
+        showErrorModal(
+          isPinErr ? "Incorrect Master PIN" : "Vault Error",
+          cleanErr,
+          isPinErr
+        );
+        return;
+      }
+
+      // Reset list when a new LIST response starts
+      if (line.startsWith("COUNT:") || line.startsWith("Configured:")) {
+        vaultEntries = [];
+        renderVaultList();
+        return;
+      }
+
+      if (line === "END") {
+        renderVaultList();
+        return;
+      }
+
+      // Format A: ITEM:0:1.Shop-VN
+      const colonItemMatch = line.match(/^ITEM:(\d+):(.*)$/);
+      if (colonItemMatch) {
+        upsertEntry(parseInt(colonItemMatch[1], 10), colonItemMatch[2]);
+        return;
+      }
+
+      // Format B: ITEM|0|Work PC
+      if (line.startsWith("ITEM|")) {
+        const parts = line.split("|");
+        if (parts.length >= 3) {
+          upsertEntry(parseInt(parts[1], 10), parts.slice(2).join("|"));
+        }
+        return;
+      }
+
+      // Format C: [0] Work PC
+      const bracketMatch = line.match(/^\[(\d+)\]\s*(.+)$/);
+      if (bracketMatch) {
+        upsertEntry(parseInt(bracketMatch[1], 10), bracketMatch[2]);
+        return;
+      }
+
+      // Success feedback for ADD, DEL, and USE
+      if (line.startsWith("OK: Saved")) {
+        document.getElementById("newLabel").value = "";
+        document.getElementById("newPass").value = "";
+        showToast("Password encrypted & saved!");
+        setTimeout(requestList, 200);
+        return;
+      }
+
+      if (line.startsWith("OK: Deleted")) {
+        showToast("Entry deleted from vault.");
+        setTimeout(requestList, 200);
+        return;
+      }
+
+      if (line.startsWith("OK: Typed")) {
+        showToast("Typed onto PC!");
+        return;
+      }
+    }
+
+    function upsertEntry(index, label) {
+      if (isNaN(index)) return;
+      const existing = vaultEntries.find(e => e.index === index);
+      if (existing) existing.label = label;
+      else vaultEntries.push({ index, label });
+      vaultEntries.sort((a, b) => a.index - b.index);
+      renderVaultList();
+    }
+
+    function renderVaultList() {
+      document.getElementById("vaultCount").textContent = vaultEntries.length;
+      const container = document.getElementById("vaultList");
+      if (vaultEntries.length === 0) {
+        container.innerHTML = `<div style="color: var(--muted); font-size: 0.9rem;">No passwords found in vault.</div>`;
+        return;
+      }
+      container.innerHTML = vaultEntries.map(item => `
+        <div class="vault-item">
+          <button class="type-btn" onclick="usePassword(${item.index})">🔑 ${escapeHtml(item.label)}</button>
+          <button class="danger" title="Delete" onclick="deletePassword(${item.index}, '${escapeHtml(item.label).replace(/'/g, "\\'")}')">🗑</button>
+        </div>
+      `).join("");
+    }
+
+    function escapeHtml(str) {
+      return str.replace(/[&<>"']/g, m => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
+    }
+
+    async function sendCommand(cmd) {
+      if (!rxChar) return;
+      const fullCmd = cmd + "\n";
+      log("TX: " + (cmd.startsWith("USE|") || cmd.startsWith("ADD|") || cmd.startsWith("DEL|") ? cmd.split("|")[0] + "|***" : cmd));
+      const encoder = new TextEncoder();
+      const data = encoder.encode(fullCmd);
+
+      for (let i = 0; i < data.length; i += 20) {
+        const slice = data.slice(i, i + 20);
+        if (rxChar.properties.write) {
+          await rxChar.writeValueWithResponse(slice);
+        } else {
+          await rxChar.writeValueWithoutResponse(slice);
+        }
+        await new Promise(r => setTimeout(r, 25));
+      }
+    }
+
+    async function requestList() {
+      vaultEntries = [];
+      rxBuffer = "";
+      renderVaultList();
+      await sendCommand("LIST");
+    }
+
+    async function usePassword(index) {
+      if (masterPin.length !== 8) {
+        showErrorModal("Master PIN Required", "Enter your 8-press Master PIN first before typing a password.", true);
+        return;
+      }
+      await sendCommand(`USE|${masterPin}|${index}`);
+    }
+
+    async function addPassword() {
+      if (masterPin.length !== 8) {
+        showErrorModal("Master PIN Required", "Enter your 8-press Master PIN first before saving a password.", true);
+        return;
+      }
+      const label = document.getElementById("newLabel").value.trim();
+      const pass = document.getElementById("newPass").value;
+      if (!label || !pass) {
+        showErrorModal("Missing Fields", "Please enter both a label and a password.");
+        return;
+      }
+      if (label.includes("|") || pass.includes("|")) {
+        showErrorModal("Invalid Character", "The '|' character is not allowed in labels or passwords.");
+        return;
+      }
+      await sendCommand(`ADD|${masterPin}|${label}|${pass}`);
+    }
+
+    async function deletePassword(index, label) {
+      if (masterPin.length !== 8) {
+        showErrorModal("Master PIN Required", "Enter your 8-press Master PIN first before deleting an entry.", true);
+        return;
+      }
+if (!confirm(`Delete "${label}" from the vault?`)) return;
+await sendCommand(`DEL|${masterPin}|${index}`);
+}
+async function sendCustomText() {
+const input = document.getElementById("customText");
+if (!input.value) return;
+await sendCommand(input.value);
+input.value = "";
+}    function upsertEntry(index, label) {
+      if (isNaN(index)) return;
+      const existing = vaultEntries.find(e => e.index === index);
+      if (existing) existing.label = label;
+      else vaultEntries.push({ index, label });
+      vaultEntries.sort((a, b) => a.index - b.index);
+      renderVaultList();
+    }
+
+    function renderVaultList() {
+      document.getElementById("vaultCount").textContent = vaultEntries.length;
+      const container = document.getElementById("vaultList");
+      if (vaultEntries.length === 0) {
+        container.innerHTML = `<div style="color: var(--muted); font-size: 0.9rem;">No passwords found in vault.</div>`;
+        return;
+      }
+      container.innerHTML = vaultEntries.map(item => `
+        <div class="vault-item">
+          <button class="type-btn" onclick="usePassword(${item.index})">🔑 ${escapeHtml(item.label)}</button>
+          <button class="danger" title="Delete" onclick="deletePassword(${item.index}, '${escapeHtml(item.label).replace(/'/g, "\\'")}')">🗑</button>
+        </div>
+      `).join("");
+    }
+
+    function escapeHtml(str) {
+      return str.replace(/[&<>"']/g, m => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
+    }
+
+    async function sendCommand(cmd) {
+      if (!rxChar) return;
+      const fullCmd = cmd + "\n";
+      log("TX: " + (cmd.startsWith("USE|") || cmd.startsWith("ADD|") || cmd.startsWith("DEL|") ? cmd.split("|")[0] + "|***" : cmd));
+      const encoder = new TextEncoder();
+      const data = encoder.encode(fullCmd);
+
+      for (let i = 0; i < data.length; i += 20) {
+        const slice = data.slice(i, i + 20);
+        if (rxChar.properties.write) {
+          await rxChar.writeValueWithResponse(slice);
+        } else {
+          await rxChar.writeValueWithoutResponse(slice);
+        }
+        await new Promise(r => setTimeout(r, 25));
+      }
+    }
+
+    async function requestList() {
+      vaultEntries = [];
+      rxBuffer = "";
+      renderVaultList();
+      await sendCommand("LIST");
+    }
+
+    async function usePassword(index) {
+      if (masterPin.length !== 8) {
+        showErrorModal("Master PIN Required", "Enter your 8-press Master PIN first before typing a password.", true);
+        return;
+      }
+      await sendCommand(`USE|${masterPin}|${index}`);
+    }
+
+    async function addPassword() {
+      if (masterPin.length !== 8) {
+        showErrorModal("Master PIN Required", "Enter your 8-press Master PIN first before saving a password.", true);
+        return;
+      }
+      const label = document.getElementById("newLabel").value.trim();
+      const pass = document.getElementById("newPass").value;
+      if (!label || !pass) {
+        showErrorModal("Missing Fields", "Please enter both a label and a password.");
+        return;
+      }
+      if (label.includes("|") || pass.includes("|")) {
+        showErrorModal("Invalid Character", "The '|' character is not allowed in labels or passwords.");
+        return;
+      }
+      await sendCommand(`ADD|${masterPin}|${label}|${pass}`);
+    }
+
+    async function deletePassword(index, label) {
+      if (masterPin.length !== 8) {
+        showErrorModal("Master PIN Required", "Enter your 8-press Master PIN first before deleting an entry.", true);
+        return;
+      }
+      if (!confirm(`Delete "${label}" from the vault?`)) return;
+      await sendCommand(`DEL|${masterPin}|${index}`);
+    }
+
+    async function sendCustomText() {
+      const input = document.getElementById("customText");
+      if (!input.value) return;
+      await sendCommand(input.value);
+      input.value = "";
+    }
+  </script>
+</body>
+</html>
